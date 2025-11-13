@@ -1,5 +1,6 @@
 const { google } = require('googleapis');
 const config = require('../config/google.config');
+const { getProxyAgent } = require('../utils/proxy');
 
 let driveClient = null;
 
@@ -7,15 +8,32 @@ let driveClient = null;
  * Initialize Google Drive client
  */
 const initializeDrive = async () => {
-  // TODO: Implement Google Drive authentication
-  // This will use OAuth2 or service account credentials
   if (!driveClient) {
+    // Validate credentials
+    if (!config.credentials.project_id || !config.credentials.private_key) {
+      throw new Error('Google service account credentials are not properly configured. Please check your .env file.');
+    }
+    
     const auth = new google.auth.GoogleAuth({
       credentials: config.credentials,
-      scopes: ['https://www.googleapis.com/auth/drive']
+      scopes: config.scopes
     });
     
-    driveClient = google.drive({ version: 'v3', auth });
+    // Configure proxy if available
+    const requestOptions = {};
+    if (config.proxyUrl) {
+      const proxyAgent = getProxyAgent(config.proxyUrl);
+      if (proxyAgent) {
+        requestOptions.httpsAgent = proxyAgent;
+        requestOptions.httpAgent = proxyAgent;
+      }
+    }
+    
+    driveClient = google.drive({ 
+      version: 'v3', 
+      auth,
+      requestOptions
+    });
   }
   
   return driveClient;
@@ -26,14 +44,34 @@ const initializeDrive = async () => {
  * @param {Object} options - Query options
  */
 const getTemplates = async (options = {}) => {
-  // TODO: Implement template fetching
-  // Search for template files in a specific folder
-  // Return list of available templates with metadata
-  
   await initializeDrive();
   
-  // Placeholder implementation
-  return [];
+  try {
+    const folderId = config.templatesFolderId;
+    
+    if (!folderId) {
+      // If no folder ID specified, try to list files (limited test)
+      const response = await driveClient.files.list({
+        pageSize: 10,
+        fields: 'files(id, name, mimeType, createdTime)',
+        q: "mimeType='application/vnd.google-apps.document'"
+      });
+      
+      return response.data.files || [];
+    }
+    
+    // List files in the templates folder
+    const response = await driveClient.files.list({
+      q: `'${folderId}' in parents and trashed=false`,
+      fields: 'files(id, name, mimeType, createdTime, modifiedTime)',
+      pageSize: 100
+    });
+    
+    return response.data.files || [];
+  } catch (error) {
+    console.error('Error fetching templates from Google Drive:', error.message);
+    throw new Error(`Failed to fetch templates: ${error.message}`);
+  }
 };
 
 /**

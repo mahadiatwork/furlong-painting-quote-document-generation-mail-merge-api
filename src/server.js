@@ -6,6 +6,7 @@ require('dotenv').config();
 
 const mailMergeRoutes = require('./routes/mailMerge.routes');
 const healthRoutes = require('./routes/health.routes');
+const testRoutes = require('./routes/test.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -17,8 +18,25 @@ app.use(morgan('combined'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Root route
+app.get('/', (req, res) => {
+  res.json({
+    message: 'Mail Merge API',
+    version: '1.0.0',
+    endpoints: {
+      health: '/api/health',
+      testConnections: '/api/test/connections',
+      templates: 'GET /api/mail-merge/templates',
+      contacts: 'GET /api/mail-merge/contacts',
+      generate: 'POST /api/mail-merge/generate',
+      process: 'POST /api/mail-merge/process'
+    }
+  });
+});
+
 // Routes
 app.use('/api/health', healthRoutes);
+app.use('/api/test', testRoutes);
 app.use('/api/mail-merge', mailMergeRoutes);
 
 // 404 handler

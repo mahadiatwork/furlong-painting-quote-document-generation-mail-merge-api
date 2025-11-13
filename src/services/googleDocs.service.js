@@ -1,5 +1,6 @@
 const { google } = require('googleapis');
 const config = require('../config/google.config');
+const { getProxyAgent } = require('../utils/proxy');
 
 let docsClient = null;
 
@@ -7,14 +8,32 @@ let docsClient = null;
  * Initialize Google Docs client
  */
 const initializeDocs = async () => {
-  // TODO: Implement Google Docs authentication
   if (!docsClient) {
+    // Validate credentials
+    if (!config.credentials.project_id || !config.credentials.private_key) {
+      throw new Error('Google service account credentials are not properly configured. Please check your .env file.');
+    }
+    
     const auth = new google.auth.GoogleAuth({
       credentials: config.credentials,
-      scopes: ['https://www.googleapis.com/auth/documents']
+      scopes: config.scopes
     });
     
-    docsClient = google.docs({ version: 'v1', auth });
+    // Configure proxy if available
+    const requestOptions = {};
+    if (config.proxyUrl) {
+      const proxyAgent = getProxyAgent(config.proxyUrl);
+      if (proxyAgent) {
+        requestOptions.httpsAgent = proxyAgent;
+        requestOptions.httpAgent = proxyAgent;
+      }
+    }
+    
+    docsClient = google.docs({ 
+      version: 'v1', 
+      auth,
+      requestOptions
+    });
   }
   
   return docsClient;

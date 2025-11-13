@@ -1,20 +1,46 @@
 const axios = require('axios');
 const config = require('../config/zoho.config');
+const { getProxyAgent } = require('../utils/proxy');
+
+// Create axios instance with proxy support
+const createAxiosInstance = () => {
+  const axiosConfig = {};
+  
+  if (config.proxyUrl) {
+    const proxyAgent = getProxyAgent(config.proxyUrl);
+    if (proxyAgent) {
+      axiosConfig.httpsAgent = proxyAgent;
+      axiosConfig.httpAgent = proxyAgent;
+    }
+  }
+  
+  return axios.create(axiosConfig);
+};
+
+// Use a single axios instance with proxy configuration
+const axiosInstance = createAxiosInstance();
 
 /**
- * Get Zoho CRM API client with authentication
+ * Get access token from ACCESSTOKEN_URL
+ * Fetches a fresh token before each request as per integration guide
  */
-const getApiClient = () => {
-  // TODO: Implement Zoho CRM authentication
-  // Zoho uses OAuth2 with access tokens
-  
-  return axios.create({
-    baseURL: config.apiUrl,
-    headers: {
-      'Authorization': `Zoho-oauthtoken ${config.accessToken}`,
-      'Content-Type': 'application/json'
+const getAccessToken = async () => {
+  if (!config.accessTokenUrl) {
+    throw new Error('ACCESSTOKEN_URL is not configured in environment variables');
+  }
+
+  try {
+    const response = await axiosInstance.get(config.accessTokenUrl);
+    
+    if (!response.data.access_token) {
+      throw new Error('Access token not found in response');
     }
-  });
+    
+    return response.data.access_token;
+  } catch (error) {
+    console.error('Error fetching access token:', error.message);
+    throw new Error(`Failed to get access token: ${error.message}`);
+  }
 };
 
 /**
@@ -24,23 +50,27 @@ const getApiClient = () => {
  * @param {number} options.offset - Offset for pagination
  */
 const getContacts = async ({ limit = 50, offset = 0 } = {}) => {
-  // TODO: Implement contact fetching
-  // GET /crm/v3/Contacts
-  
-  const client = getApiClient();
-  
   try {
-    // Placeholder implementation
-    const response = await client.get('/crm/v3/Contacts', {
-      params: {
-        per_page: limit,
-        page: Math.floor(offset / limit) + 1
+    const accessToken = await getAccessToken();
+    
+    const response = await axiosInstance.get(
+      `${config.apiUrl}/v2/Contacts`,
+      {
+        headers: {
+          Authorization: accessToken,
+          'Content-Type': 'application/json'
+        },
+        params: {
+          per_page: limit,
+          page: Math.floor(offset / limit) + 1
+        }
       }
-    });
+    );
     
     return response.data;
   } catch (error) {
-    throw new Error(`Zoho CRM API error: ${error.message}`);
+    const errorMessage = error.response?.data?.message || error.message;
+    throw new Error(`Zoho CRM API error: ${errorMessage}`);
   }
 };
 
@@ -49,40 +79,89 @@ const getContacts = async ({ limit = 50, offset = 0 } = {}) => {
  * @param {string} contactId - Zoho CRM contact ID
  */
 const getContactById = async (contactId) => {
-  // TODO: Implement single contact fetching
-  // GET /crm/v3/Contacts/{contactId}
-  
-  const client = getApiClient();
-  
   try {
-    const response = await client.get(`/crm/v3/Contacts/${contactId}`);
-    return response.data;
+    const accessToken = await getAccessToken();
+    
+    const response = await axiosInstance.get(
+      `${config.apiUrl}/v2/Contacts/${contactId}`,
+      {
+        headers: {
+          Authorization: accessToken,
+          'Content-Type': 'application/json'
+        }
+      }
+    );
+    
+    return response.data.data?.[0] || response.data;
   } catch (error) {
-    throw new Error(`Zoho CRM API error: ${error.message}`);
+    const errorMessage = error.response?.data?.message || error.message;
+    throw new Error(`Zoho CRM API error: ${errorMessage}`);
   }
 };
 
 /**
  * Search contacts in Zoho CRM
- * @param {Object} criteria - Search criteria
+ * @param {string} criteria - Search criteria (e.g., "(Email:equals:user@example.com)")
  */
 const searchContacts = async (criteria) => {
-  // TODO: Implement contact search
-  // POST /crm/v3/Contacts/search
-  
-  const client = getApiClient();
-  
   try {
-    const response = await client.post('/crm/v3/Contacts/search', criteria);
-    return response.data;
+    const accessToken = await getAccessToken();
+    
+    const response = await axiosInstance.get(
+      `${config.apiUrl}/v2/Contacts/search`,
+      {
+        headers: {
+          Authorization: accessToken,
+          'Content-Type': 'application/json'
+        },
+        params: {
+          criteria: criteria
+        }
+      }
+    );
+    
+    return response.data.data || [];
   } catch (error) {
-    throw new Error(`Zoho CRM API error: ${error.message}`);
+    const errorMessage = error.response?.data?.message || error.message;
+    throw new Error(`Zoho CRM API error: ${errorMessage}`);
+  }
+};
+
+/**
+ * Get multiple contacts by IDs
+ * @param {Array<string>} contactIds - Array of Zoho CRM contact IDs
+ */
+const getContactsByIds = async (contactIds) => {
+  try {
+    const accessToken = await getAccessToken();
+    
+    // Zoho allows fetching multiple records by IDs
+    const ids = contactIds.join(',');
+    const response = await axiosInstance.get(
+      `${config.apiUrl}/v2/Contacts`,
+      {
+        headers: {
+          Authorization: accessToken,
+          'Content-Type': 'application/json'
+        },
+        params: {
+          ids: ids
+        }
+      }
+    );
+    
+    return response.data.data || [];
+  } catch (error) {
+    const errorMessage = error.response?.data?.message || error.message;
+    throw new Error(`Zoho CRM API error: ${errorMessage}`);
   }
 };
 
 module.exports = {
+  getAccessToken,
   getContacts,
   getContactById,
+  getContactsByIds,
   searchContacts
 };
 
